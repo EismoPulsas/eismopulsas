@@ -119,7 +119,16 @@ export type ModeId = "car" | "transit" | "bikeshare" | "scooter" | "bike" | "wal
 
 /** `unknown`: the price could not be worked out; `value` is then 0 and must not be shown as a price. */
 /** `info`: shown for context but not part of the trip's price (e.g. energy charged while parked). */
-export type CostLine = { label: string; value: number; approx?: boolean; unknown?: boolean; note?: string; info?: boolean };
+export type CostLine = {
+  label: string;
+  value: number;
+  approx?: boolean;
+  unknown?: boolean;
+  note?: string;
+  info?: boolean;
+  /** Paid once per stay (parking), not on the way back too. */
+  perStay?: boolean;
+};
 
 export type ModeSummary = {
   id: ModeId;
@@ -373,12 +382,12 @@ export function summarize(plan: PlanResponse, s: Settings, parkingId?: string | 
       duration = c.drive.duration + 120 + park.searchSec + park.walkSec;
       lines.push(
         park.cost == null
-          ? { label: `Parkavimas: ${park.option.name}`, value: 0, unknown: true, note: park.costNote }
-          : { label: `Parkavimas: ${park.option.name}`, value: park.cost, note: park.costNote },
+          ? { label: `Parkavimas: ${park.option.name}`, value: 0, unknown: true, note: park.costNote, perStay: true }
+          : { label: `Parkavimas: ${park.option.name}`, value: park.cost, note: park.costNote, perStay: true },
       );
     } else if (c.parking) {
       const { cost, note } = zoneCost(c.parking, plan.depart.date, c.arrive, s.parkingHours, s);
-      lines.push({ label: `Parkavimas, ${c.parking.zone.toLowerCase()}`, value: cost, note });
+      lines.push({ label: `Parkavimas, ${c.parking.zone.toLowerCase()}`, value: cost, note, perStay: true });
     }
     if (s.wear) lines.push({ label: "Nusidėvėjimas, padangos, servisas", value: km * WEAR_PER_KM, approx: true, note: `${WEAR_PER_KM} €/km` });
     out.push({
@@ -537,10 +546,13 @@ export function savingsVsCar(car: ModeSummary, alt: ModeSummary, s: Settings, ca
   const money = car.cost - alt.cost;
   const time = car.duration - alt.duration;
   const co2 = car.co2 - alt.co2;
+  // Trips come in pairs (there and back) but parking is paid once per stay.
+  const stay = (m: ModeSummary) => m.costLines.reduce((a, l) => a + (l.perStay ? l.value : 0), 0);
+  const perStay = stay(car) - stay(alt);
   return {
     perTrip: { money, time, co2 },
     perYear: {
-      money: money * trips,
+      money: (money - perStay) * trips + perStay * (trips / 2),
       hours: (time * trips) / 3600,
       co2: co2 * trips,
       trees: (co2 * trips) / TREE_KG_YEAR,
@@ -588,7 +600,7 @@ export function summarizeHybrids(plan: PlanResponse, hybrids: HybridOption[], s:
     const units = (km * s.consumption) / 100;
     const lines: CostLine[] = [
       { label: FUELS[s.fuel].label, value: units * s.fuelPrice, note: `${units.toFixed(1)} ${FUELS[s.fuel].unit}` },
-      { label: `Parkavimas: ${h.hub.name}`, value: park.cost, note: park.costNote },
+      { label: `Parkavimas: ${h.hub.name}`, value: park.cost, note: park.costNote, perStay: true },
     ];
     let co2 = units * FUELS[s.fuel].co2;
     let kcal = 0;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_SETTINGS, rank, summarize, type ModeSummary } from "../lib/metrics";
+import { DEFAULT_SETTINGS, rank, savingsVsCar, summarize, type ModeSummary } from "../lib/metrics";
 import { createTripWeather } from "../lib/server/weather";
 
 const pos: [number, number] = [54.68, 25.28];
@@ -65,4 +65,13 @@ test("in bad weather a long walk is not recommended either, a short one is", () 
     }) as unknown as Parameters<typeof summarize>[0];
   assert.ok(summarize(plan(40), DEFAULT_SETTINGS).find((m) => m.id === "walk")?.weatherWarning);
   assert.equal(summarize(plan(10), DEFAULT_SETTINGS).find((m) => m.id === "walk")?.weatherWarning, undefined);
+});
+
+test("a year of savings counts parking once per day, not on the way back too", () => {
+  const car = mode("car", 1800, 12, { costLines: [{ label: "Benzinas", value: 2 }, { label: "Parkavimas", value: 10, perStay: true }] });
+  const bus = mode("transit", 2400, 1.25, { costLines: [{ label: "Bilietas", value: 1.25 }] });
+  const s = { ...DEFAULT_SETTINGS, tripsPerWeek: 10 };
+  const y = savingsVsCar(car, bus, s, 8000).perYear;
+  // 460 trips: fuel and tickets every trip, parking on 230 days.
+  assert.equal(Math.round(y.money), Math.round((2 - 1.25) * 460 + 10 * 230));
 });
